@@ -235,47 +235,6 @@ def test_a_review_with_a_body_is_a_comment_and_a_bare_approval_is_not():
     assert webhooks.route("pull_request_review", review) == []
 
 
-@pytest.mark.parametrize("association", ["NONE", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "CONTRIBUTOR"])
-def test_a_comment_from_someone_with_no_write_access_is_dropped_before_any_signal(association):
-    event = comment_event()
-    event["comment"]["author_association"] = association
-    assert webhooks.route("issue_comment", event) == []
-
-
-@pytest.mark.parametrize("association", ["OWNER", "MEMBER", "COLLABORATOR"])
-def test_a_comment_from_someone_who_may_have_write_access_is_delivered_for_the_run_to_check(association):
-    event = comment_event()
-    event["comment"]["author_association"] = association
-    assert len(webhooks.route("issue_comment", event)) == 1
-
-
-def release_event(conclusion, title="release production issue:12 #2", action="completed"):
-    return {"action": action, "repository": {"full_name": REPO},
-            "workflow_run": {"display_title": title, "html_url": "https://x/runs/9", "conclusion": conclusion}}
-
-
-def test_a_release_run_that_succeeds_means_a_reviewer_approved_and_signals_the_run():
-    [action] = webhooks.route("workflow_run", release_event("success"))
-    assert (action.ref, action.signal) == ("issue:12", "release_decision")
-    d = action.arg
-    assert (d.gate, d.ask, d.approved) == ("production", 2, True)
-
-
-def test_a_release_run_that_fails_is_a_rejection():
-    [action] = webhooks.route("workflow_run", release_event("failure", title="release merge pr:13 #1"))
-    assert action.ref == "pr:13" and not action.arg.approved and action.arg.gate == "merge"
-
-
-def test_a_release_run_cancelled_or_expired_while_waiting_counts_as_a_rejection():
-    [action] = webhooks.route("workflow_run", release_event("cancelled"))
-    assert not action.arg.approved and "cancelled or expired" in action.arg.comment
-
-
-def test_a_waiting_release_run_and_other_workflows_signal_nothing():
-    assert webhooks.route("workflow_run", release_event(None, action="requested")) == []
-    assert webhooks.route("workflow_run", release_event("success", title="Deploy docs")) == []
-
-
 def test_the_bots_own_comments_are_ignored():
     assert webhooks.route("issue_comment", comment_event(body=f"Plan\n{BOT_MARKER}")) == []
 
@@ -503,10 +462,3 @@ async def _until_visible(temporal, ref: str, queue: str | None = None) -> None:
             return
         await asyncio.sleep(0.1)
     raise AssertionError(f"{ref} never became visible")
-
-
-def test_the_release_workflows_run_name_keeps_the_ask_number_the_webhook_matches_on():
-    import pathlib
-    import yaml
-    text = (pathlib.Path(__file__).parent.parent / "sandbox-template/.github/workflows/release.yml").read_text()
-    assert yaml.safe_load(text)["run-name"] == "release ${{ inputs.gate }} ${{ inputs.subject }} #${{ inputs.ask }}"

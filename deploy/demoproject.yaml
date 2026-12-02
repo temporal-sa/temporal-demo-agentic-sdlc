@@ -53,11 +53,10 @@ spec:
     gemini:
       shared: gemini
       requiredProperties: [GEMINI_API_KEY]
-    # Fine-grained PAT scoped to temporal-sa/agentic-sdlc-storefront (contents, pull requests,
-    # issues, commit statuses, actions: read/write). Expires 2027-10-22; see RUNBOOK "Rotate the
-    # GitHub token".
+    # The GitHub App the demo acts as on temporal-sa/agentic-sdlc-storefront; see RUNBOOK
+    # "The GitHub App".
     github:
-      requiredProperties: [GITHUB_TOKEN]
+      requiredProperties: [GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY]
     # GITHUB_WEBHOOK_SECRET signs the storefront repo's webhook deliveries
     # (scripts/create-catalog-secrets.sh makes it, scripts/setup-github.sh gives it to GitHub).
     runtime:

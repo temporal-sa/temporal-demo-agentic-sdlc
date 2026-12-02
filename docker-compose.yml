@@ -1,6 +1,6 @@
 # The same process boundaries as the catalog deployment, on one machine:
 #   docker compose up --build    → console on http://localhost:8000, Temporal UI on :8233
-# Reads LLM keys and GITHUB_TOKEN from .env.local.
+# Reads LLM keys and the GitHub App's credentials from .env.local.
 services:
   temporal:
     image: temporalio/temporal:latest

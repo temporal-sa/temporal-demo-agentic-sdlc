@@ -54,11 +54,11 @@ it passes `scripts/validate_projects.py` in the registry and is not committed th
 7. **Temporal configuration.** Platform-injected `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE` and API
    key. Clients load with the config file disabled.
 8. **Secrets and external state.** Shared `anthropic`, `openai`, `gemini`; project `github`
-   (`GITHUB_TOKEN`, a fine-grained PAT for the storefront repo only, expires 2027-10-22) and
+   (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`: the demo's GitHub App, installed on the storefront repo only) and
    `runtime` (`REDIS_PASSWORD`, `GITHUB_WEBHOOK_SECRET`). Only the worker holds LLM keys and the GitHub
-   token; anything the web server does on GitHub (scenarios, reset, the over-the-cap note) runs on the
-   worker as a Standalone Activity. The PAT needs contents, pull requests, issues, commit statuses and
-   actions (read/write). These project secrets exist in AWS account 429214323166, us-west-1 (created with `scripts/create-catalog-secrets.sh`). External state: the public sandbox repo `temporal-sa/agentic-sdlc-storefront` (its webhook,
+   App's key; anything the web server does on GitHub (scenarios, reset, the over-the-cap note) runs on the
+   worker as a Standalone Activity. The App needs contents, pull requests, issues, commit statuses and
+   actions (read/write), and organization members (read). These project secrets exist in AWS account 429214323166, us-west-1 (created with `scripts/create-catalog-secrets.sh`). External state: the public sandbox repo `temporal-sa/agentic-sdlc-storefront` (its webhook,
    rulesets, labels and sample branch come from `scripts/setup-github.sh`) and the public dependency
    `temporal-sa/orbit-money`. The namespace needs the `AgenticSdlcGitHubRefs` keywordList search attribute,
    declared in the DemoProject.
@@ -68,7 +68,7 @@ it passes `scripts/validate_projects.py` in the registry and is not committed th
       throwaway HOME and a timeout, not in the platform's `isolatedExecutor`. Moving `run_tests` and
       `run_command` to an executor is the next hardening step.
     - Agents' tool calls are always auto-approved: there's no way to approve a shell command from
-      GitHub. The supervised setting now only means the issue's PR waits for a reviewer to approve the merge on GitHub.
+      GitHub. The supervised setting now only means the issue's PR waits for `approve`.
     - Rolling out v2 in the shared demo changes the version for every session's new runs (one Worker
       Deployment per copy). The console asks for confirmation and says so; a crashable workspace
       keeps it private.

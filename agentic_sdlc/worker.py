@@ -18,7 +18,7 @@ from temporalio.client import Client
 from temporalio.common import VersioningBehavior, WorkerDeploymentVersion
 from temporalio.worker import Worker, WorkerDeploymentConfig
 
-from agentic_sdlc import config
+from agentic_sdlc import config, github_auth
 from agentic_sdlc.activities import ACTIVITY_CLASSES
 from agentic_sdlc.agents.runtime import ALL_AGENTS
 from agentic_sdlc.agents.tools import ALL_TOOLS
@@ -67,6 +67,7 @@ async def main() -> None:
     client = await connect(tools=ALL_TOOLS)
 
     config.check_label_length()
+    github_auth.check_configured()
 
     # The copy's own queue: it registers this version with the Worker Deployment and runs the
     # GitHub Activities. In-flight calls finish; the pod's 600 second termination grace period

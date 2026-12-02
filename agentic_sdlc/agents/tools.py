@@ -29,7 +29,7 @@ from temporalio.workflow import ActivityConfig
 from temporal_agent_kit import agent
 from temporal_agent_kit.agent import Injected
 
-from agentic_sdlc import config
+from agentic_sdlc import config, github_auth
 from agentic_sdlc.agents.kit_ext import heartbeating
 from agentic_sdlc.models import Workspace
 
@@ -219,8 +219,8 @@ async def _git(cwd: Path, *args: str) -> str:
     """Run git with the token supplied as a header per command, so it is never written into
     the checkout's .git/config or a remote URL."""
     auth: list[str] = []
-    if config.GITHUB_TOKEN and not os.environ.get("GIT_REMOTE_TEMPLATE"):
-        basic = base64.b64encode(f"x-access-token:{config.GITHUB_TOKEN}".encode()).decode()
+    if not os.environ.get("GIT_REMOTE_TEMPLATE") and (token := await github_auth.token()):
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
         auth = ["-c", f"http.https://github.com/.extraheader=Authorization: Basic {basic}"]
     proc = await asyncio.create_subprocess_exec(
         "git", *auth, *args, cwd=cwd,
