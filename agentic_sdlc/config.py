@@ -102,6 +102,8 @@ def check_label_length() -> None:
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379")
 
 GITHUB_SANDBOX_REPO = os.environ.get("GITHUB_SANDBOX_REPO", "temporal-sa/agentic-sdlc-storefront")
+# Only members of this org can approve gates or steer the agents; defaults to the repo's owner.
+GITHUB_ORG = os.environ.get("GITHUB_ORG") or GITHUB_SANDBOX_REPO.split("/")[0]
 
 # Every copy of the demo (the hosted one, each crashable workspace, each laptop) shares one
 # GitHub repo. Issues and PRs carry a label naming the copy that owns them, and each copy only
@@ -116,6 +118,11 @@ MAX_ACTIVE_GITHUB_RUNS = int(os.environ.get("MAX_ACTIVE_GITHUB_RUNS", "3"))
 # Across all of a copy's slots: every run makes real model calls on the shared provider keys.
 MAX_ACTIVE_RUNS_ALL_SLOTS = int(os.environ.get("MAX_ACTIVE_RUNS_ALL_SLOTS", "12"))
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "http://localhost:8000")
+# The demo acts on GitHub as its GitHub App (github_auth.py). The key is the App's PEM private
+# key; an env file can hold it on one line with \n escapes. GITHUB_TOKEN, a PAT, is the fallback
+# when no App is configured.
+GITHUB_APP_ID = os.environ.get("GITHUB_APP_ID", "")
+GITHUB_APP_PRIVATE_KEY = os.environ.get("GITHUB_APP_PRIVATE_KEY", "").replace("\\n", "\n")
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
 BASELINE_REF = os.environ.get("GITHUB_BASELINE_REF", "baseline")
 

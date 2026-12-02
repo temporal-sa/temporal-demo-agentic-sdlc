@@ -17,6 +17,7 @@ dependencies = [
     "httpx>=0.28",
     "redis>=6.4",
     "pyyaml>=6.0",
+    "pyjwt[crypto]>=2.15.1",
 ]
 
 [dependency-groups]

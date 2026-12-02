@@ -13,16 +13,6 @@ on its own slots' items and drops the rest:
 A slot's label only counts while the slot is leased, and only for items opened after the lease
 began, so a reused slot never inherits the last session's issues.
 
-Who the agents listen to: a comment from someone GitHub already knows has no write access (no
-association with the repo, or only a past contributor) is dropped here, before any Signal. The
-run checks everyone else's access with GitHub before acting on what they said.
-
-Approvals: the run asks a reviewer to approve a deployment of the storefront's release workflow
-(a GitHub Environment with required reviewers). The run is named ``release <gate> <issue:N|pr:N>
-#<ask>``, and the ``workflow_run`` completing (success is an approval, failure a rejection, cancelled
-an expiry) carries that name back as a ``release_decision`` Signal. Repository webhooks can't receive
-``deployment_review``. Who may approve is GitHub's decision alone.
-
 ``route`` turns a delivery into Actions: start a run, Signal the runs watching an issue or PR, or
 nothing. ``handle`` carries them out against Temporal.
 """
@@ -57,8 +47,8 @@ from temporalio.exceptions import (
 from temporalio.service import RPCError
 
 from agentic_sdlc import config
-from agentic_sdlc.activities.github import BOT_MARKER, UNTRUSTED_ASSOCIATIONS, CommentInput, HumanComment
-from agentic_sdlc.models import Autonomy, ReleaseDecision, RoleModels, RunKind, RunRequest, RunState
+from agentic_sdlc.activities.github import BOT_MARKER, CommentInput, HumanComment
+from agentic_sdlc.models import Autonomy, RoleModels, RunKind, RunRequest, RunState
 from agentic_sdlc.pipeline import dependency, review, workflow
 from agentic_sdlc.slots import Slot
 from agentic_sdlc.web import sessions
@@ -72,7 +62,6 @@ WORKFLOW_FOR_KIND = {"issue": "IssueToProduction", "dependency": "DependencyRepa
 RUN_ID_FOR_KIND = {"issue": "issue", "dependency": "pr", "review": "review"}
 # The console shows a run's steps before a worker has published them.
 STEPS_FOR_KIND = {"issue": workflow._initial_steps, "dependency": dependency._steps, "review": review._steps}
-RELEASE_RUN = re.compile(r"^release (plan|merge|production) ((?:issue|pr):\d+) #(\d+)$")
 BUMP_TITLE = re.compile(r"^[Bb]ump \S+ from \S+ to \S+")
 # PRs from the demo's scenario branches (the bump, the sample PR) belong to whichever copy's label
 # they carry. A PR opened from GitHub's prefilled page has it when it opens; one opened through the
@@ -99,7 +88,7 @@ class StartRun:
 @dataclass(frozen=True)
 class SignalRuns:
     ref: str  # "issue:12" or "pr:13"
-    signal: Literal["github_comment", "pull_request_closed", "release_decision"]
+    signal: Literal["github_comment", "pull_request_closed"]
     arg: object
 
 
@@ -108,7 +97,7 @@ Action = StartRun | SignalRuns
 
 class RunSettings(BaseModel):
     """How a copy's runs are set up, chosen in its console: each agent's model, and whether
-    merging waits for a reviewer's approval on GitHub."""
+    merging waits for /merge."""
 
     models: RoleModels = Field(default_factory=RoleModels)
     autonomy: Autonomy = "auto"
@@ -185,33 +174,11 @@ def route(event: str, payload: dict) -> list[Action]:
         number = payload["pull_request"]["number"]
         return [SignalRuns(f"pr:{number}", "pull_request_closed", number)]
 
-    if event == "workflow_run":
-        return _release_decision(payload)
-
     comment = _comment(event, payload)
     if comment is None:
         return []
     ref = f"pr:{comment.number}" if _on_pull_request(event, payload) else f"issue:{comment.number}"
     return [SignalRuns(ref, "github_comment", comment)]
-
-
-def _release_decision(payload: dict) -> list[Action]:
-    """How a release run ended, as a Signal to the run that asked. The run's job only starts once a
-    reviewer approves, so success means approved; a rejection fails it, and a cancel or expiry
-    cancels it."""
-    run = payload.get("workflow_run") or {}
-    match = RELEASE_RUN.match(run.get("display_title") or "")
-    if payload.get("action") != "completed" or not match:
-        return []  # still waiting, or some other workflow
-    gate, subject, ask = match.group(1), match.group(2), int(match.group(3))
-    conclusion = run.get("conclusion")
-    if conclusion not in ("success", "failure", "cancelled"):
-        return []
-    comment = {"success": "", "failure": "A reviewer rejected the deployment.",
-               "cancelled": "The approval request was cancelled or expired."}[conclusion]
-    decision = ReleaseDecision(gate=gate, ask=ask, approved=conclusion == "success", reviewer="",
-                               comment=comment, url=run.get("html_url", ""))
-    return [SignalRuns(subject, "release_decision", decision)]
 
 
 def _comment(event: str, payload: dict) -> HumanComment | None:
@@ -229,8 +196,6 @@ def _comment(event: str, payload: dict) -> HumanComment | None:
     body = raw.get("body") or ""
     if _from_bot(body):
         return None  # checked before the body is shortened: the marker is at the end of it
-    if raw.get("author_association") in UNTRUSTED_ASSOCIATIONS:
-        return None  # can't have write access; the run checks everyone else's
     if file:
         body = f"(on {file}) {body}"
     return HumanComment(id=f"{kind}:{raw['id']}", number=number, author=(raw.get("user") or {}).get("login", "someone"),
