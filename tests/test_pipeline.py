@@ -482,6 +482,7 @@ async def test_clarifying_questions_answered_on_the_issue_reach_the_plan(env):
 
     state = await run_scenario(env.client, world, policy=gate_log(gates, policy))
     assert gates[0] == "clarify"
+    assert step(state, "gate:clarify").status == "completed"
     assert payload(world, "planner:plan")["clarifications"] == "No, ignore case"
     answer = state.conversation[0]
     assert (answer.author, answer.kind, answer.status) == ("maya", "answer", "addressed")

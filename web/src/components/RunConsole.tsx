@@ -21,7 +21,7 @@ import type { AgentFeed } from "../live";
 import { useNow } from "../live";
 import { StepList } from "../kit/StepList";
 import { CodePanel } from "./CodePanel";
-import { GraphLegend, PipelineGraph, hiddenUntilUsed } from "./PipelineGraph";
+import { PipelineRail, hiddenUntilUsed } from "./PipelineRail";
 import { Markdown } from "./Markdown";
 import { GitHubPanel, StorefrontPanel } from "./Panels";
 import { VersionsPanel } from "./VersionsPanel";
@@ -83,7 +83,7 @@ function retryingSteps(view: RunView): Map<string, Retry> {
   return result;
 }
 
-type InspectorTab = "code" | "talk" | "store" | "github" | "versions";
+type InspectorTab = "code" | "talk" | "steps" | "store" | "github" | "versions";
 
 export function RunConsole({
   view,
@@ -122,7 +122,7 @@ export function RunConsole({
   );
   const timeline = orderedSteps
     .filter((s) => !hiddenUntilUsed(s))
-    .map((s) => toTimelineStep(s, retries.get(s.key), now));
+    .map((s) => toTimelineStep(s, retries.get(s.key), now, view.closed));
 
   const noWorker = view.workers.length === 0 && !view.closed;
   const budgetShare = Math.min(1, run.usage.cost_usd / Math.max(0.01, run.budget_usd));
@@ -248,28 +248,22 @@ export function RunConsole({
           </div>
         )}
 
-        {/* Full-Width Interactive Pipeline Graph */}
-        <div className="graph-frame">
-          <div className="graph-head">
-            <span className="section-label" style={{ margin: 0 }}>
-              Workflow Graph · click any step to inspect its Python code
-            </span>
-            <GraphLegend />
-          </div>
-          <PipelineGraph
-            run={run}
-            selected={focus}
-            onSelect={(k) => setSelected(k === selected ? null : k)}
-            retrying={new Set(retries.keys())}
-            faulty={view.canary_fault ? new Set(["canary"]) : undefined}
-          />
-        </div>
+        {/* Full-Width Interactive Pipeline Stage Rail */}
+        <PipelineRail
+          run={run}
+          selected={focus}
+          onSelect={(k) => setSelected(k === selected ? null : k)}
+          retries={retries}
+          faulty={view.canary_fault ? new Set(["canary"]) : undefined}
+          closed={view.closed}
+          now={now}
+        />
       </section>
 
       {/* Elevated Hero Human-in-the-Loop Gate Card (when parked waiting on GitHub) */}
       {run.gate && <GateCard view={view} now={now} />}
 
-      {/* Asymmetric Split: Agents & Timeline (Left) | Tabbed Live Inspectors (Right) */}
+      {/* Asymmetric Split: Diagnosis + Agents (Left) | Sticky Tabbed Inspectors (Right) */}
       <div className="console-split">
         <div className="panel-stack">
           {run.diagnosis && <DiagnosisCard run={run} />}
@@ -283,16 +277,6 @@ export function RunConsole({
               onError={onError}
             />
           </section>
-
-          <section className="panel">
-            <div className="step-head" style={{ marginBottom: "0.85rem" }}>
-              <h3 className="section-label" style={{ margin: 0 }}>
-                Execution Timeline
-              </h3>
-              <span className="meta-chip">{timeline.length} steps</span>
-            </div>
-            <StepList steps={timeline} />
-          </section>
         </div>
 
         <section className="panel inspector-panel">
@@ -301,6 +285,7 @@ export function RunConsole({
               [
                 ["code", "Workflow Code"],
                 ["talk", `Conversation${said ? ` (${said})` : ""}`],
+                ["steps", `Steps (${timeline.length})`],
                 ["store", "Storefront"],
                 ["github", "GitHub"],
                 ["versions", "Versions"],
@@ -325,13 +310,14 @@ export function RunConsole({
                 kind={run.kind}
                 activeStep={focus}
                 status={
-                  retries.has(focus ?? "")
+                  !view.closed && retries.has(focus ?? "")
                     ? "retrying"
-                    : (run.steps.find((s) => s.key === focus)?.status ?? "active")
+                    : (run.steps.find((s) => s.key === focus)?.status ?? "completed")
                 }
               />
             )}
             {side === "talk" && <ConversationPanel view={view} />}
+            {side === "steps" && <StepList steps={timeline} />}
             {side === "store" && (
               <StorefrontPanel
                 environments={view.environments}
@@ -661,13 +647,16 @@ function AgentCard({
   const [provider, ...modelParts] = model.split(":");
   const modelName = modelParts.join(":") || model;
   const name = ROLE_NAME[role] ?? (role.startsWith("coder-") ? `Coder · ${role.slice(6)}` : role);
-  const isWorking = Boolean(feed?.thinking || feed?.tools.some((t) => t.status === "running"));
-  const pillCls = retry ? "retrying" : isWorking ? "running" : "completed";
-  const pillText = retry
-    ? `retrying · attempt ${retry.attempt}`
-    : isWorking
-      ? "running"
-      : "idle / done";
+  const isWorking = !closed && Boolean(feed?.thinking || feed?.tools.some((t) => t.status === "running"));
+  const pillCls = retry && !closed ? "retrying" : isWorking ? "running" : "completed";
+  const pillText =
+    retry && !closed
+      ? `retrying · attempt ${retry.attempt}`
+      : isWorking
+        ? "running"
+        : feed?.done || closed
+          ? "done"
+          : "idle";
 
   const injectRateLimit = () =>
     api("/api/faults", { json: { kind: "model_rate_limit", workflow_id: agentId, attempts: 2 } }).catch((e) =>
@@ -675,6 +664,8 @@ function AgentCard({
     );
 
   const thinkingText = feed?.thought || (feed?.thinking ? feed.replyTail : "");
+  const finalMessage = feed?.finalMessage || "";
+  const finalError = feed?.finalError || "";
 
   return (
     <article className={`step-card provider-${provider}`}>
@@ -695,7 +686,7 @@ function AgentCard({
         </div>
       )}
 
-      {retry && (
+      {retry && !closed && (
         <div className="retry-card compact-retry">
           <div className="retry-head">
             <span>
@@ -712,13 +703,50 @@ function AgentCard({
         </div>
       )}
 
-      {(thinkingText || feed?.thinking) && (
-        <div className={`thinking-box ${feed?.thinking ? "streaming" : ""}`}>
-          <div className="thinking-label">{feed?.thinking ? "Live Thinking" : "Model Thinking"}</div>
-          <div className="thinking-text">
-            {thinkingText ? <Markdown text={thinkingText} /> : "Reasoning…"}
+      {isWorking ? (
+        (thinkingText || feed?.thinking) && (
+          <div className="thinking-box streaming">
+            <div className="thinking-label">Live Thinking</div>
+            <div className="thinking-text">
+              {thinkingText ? <Markdown text={thinkingText} /> : "Reasoning…"}
+            </div>
           </div>
+        )
+      ) : finalError ? (
+        <div className="output-box is-error">
+          <div className="output-label">Agent Error</div>
+          <div className="output-text">{finalError}</div>
         </div>
+      ) : finalMessage ? (
+        <>
+          <div className="output-box">
+            <div className="output-label">Final Response</div>
+            <div className="output-text">
+              <Markdown text={finalMessage} />
+            </div>
+          </div>
+          {thinkingText && (
+            <details className="thinking-toggle">
+              <summary>Show model thinking</summary>
+              <div className="thinking-box">
+                <div className="thinking-text">
+                  <Markdown text={thinkingText} />
+                </div>
+              </div>
+            </details>
+          )}
+        </>
+      ) : (
+        thinkingText && (
+          <details className="thinking-toggle">
+            <summary>Show model thinking</summary>
+            <div className="thinking-box">
+              <div className="thinking-text">
+                <Markdown text={thinkingText} />
+              </div>
+            </div>
+          </details>
+        )
       )}
 
       {(feed?.tools ?? []).length > 0 && (
@@ -837,12 +865,21 @@ function ConversationPanel({ view }: { view: RunView }) {
   );
 }
 
-function toTimelineStep(s: Step, retry: Retry | undefined, now: number) {
-  const status = retry ? "retrying" : s.status;
+function toTimelineStep(s: Step, retry: Retry | undefined, now: number, closed: boolean) {
+  let status = !closed && retry ? "retrying" : s.status;
+  if (closed && (status === "active" || status === "waiting" || status === "retrying")) {
+    status = "completed";
+  }
   const started = s.started_at;
-  const time = started ? (s.ended_at ? ago(s.ended_at - started) : `${ago(now - started)}\nso far`) : "";
+  const time = started
+    ? s.ended_at
+      ? ago(s.ended_at - started)
+      : closed
+        ? ""
+        : `${ago(now - started)}\nso far`
+    : "";
   let note = s.note;
-  if (retry) note = `Attempt ${retry.attempt}: ${explainFailure(retry.last_failure)}. Temporal retries it.`;
+  if (!closed && retry) note = `Attempt ${retry.attempt}: ${explainFailure(retry.last_failure)}. Temporal retries it.`;
   return {
     key: s.key,
     label: s.lane ? `↳ ${s.label}` : s.label,
@@ -850,6 +887,6 @@ function toTimelineStep(s: Step, retry: Retry | undefined, now: number) {
     detail: s.detail,
     note,
     time,
-    attempt: retry?.attempt,
+    attempt: !closed ? retry?.attempt : undefined,
   };
 }

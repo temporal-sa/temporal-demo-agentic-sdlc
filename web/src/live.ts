@@ -12,9 +12,12 @@ export interface AgentFeed {
   inTokens: number;
   outTokens: number;
   thinking: boolean;
+  done: boolean;
   thought: string;
   thoughtStale: boolean;
   replyTail: string;
+  finalMessage: string;
+  finalError: string;
   tools: ToolCall[];
   approvals: ToolCall[];
   lastAt: number;
@@ -23,7 +26,75 @@ export interface AgentFeed {
 type Feeds = Record<string, AgentFeed>;
 
 function emptyFeed(id: string): AgentFeed {
-  return { id, modelCalls: 0, inTokens: 0, outTokens: 0, thinking: false, thought: "", thoughtStale: false, replyTail: "", tools: [], approvals: [], lastAt: 0 };
+  return {
+    id,
+    modelCalls: 0,
+    inTokens: 0,
+    outTokens: 0,
+    thinking: false,
+    done: false,
+    thought: "",
+    thoughtStale: false,
+    replyTail: "",
+    finalMessage: "",
+    finalError: "",
+    tools: [],
+    approvals: [],
+    lastAt: 0,
+  };
+}
+
+/** Format a structured agent handler reply (PlanReply, CodeReply, ReviewReply, etc.) into a concise final message. */
+function formatHandlerOutput(output: Record<string, unknown> | undefined): string {
+  if (!output) return "";
+
+  const review = output.review as { verdict?: string; summary?: string; comments?: { file?: string; comment?: string }[] } | undefined;
+  if (review && typeof review.summary === "string") {
+    const verdict = review.verdict === "approve" ? "**Approved**" : "**Changes requested**";
+    const comments = Array.isArray(review.comments) && review.comments.length > 0
+      ? "\n\n" + review.comments.slice(0, 4).map((c) => `- \`${c.file ?? "file"}\`: ${c.comment ?? ""}`).join("\n")
+      : "";
+    return `${verdict} — ${review.summary}${comments}`;
+  }
+
+  const plan = output.plan as { summary?: string; subtasks?: { title?: string }[] } | undefined;
+  if (plan && typeof plan.summary === "string") {
+    const tasks = Array.isArray(plan.subtasks) && plan.subtasks.length > 0
+      ? "\n\n" + plan.subtasks.map((s) => `- ${s.title ?? ""}`).join("\n")
+      : "";
+    return `${plan.summary}${tasks}`;
+  }
+
+  const clarification = output.clarification as { questions?: string[] } | undefined;
+  if (clarification && Array.isArray(clarification.questions)) {
+    if (clarification.questions.length === 0) {
+      return "No clarifying questions — issue is clear enough to plan.";
+    }
+    return "**Clarifying questions:**\n\n" + clarification.questions.map((q, i) => `${i + 1}. ${q}`).join("\n");
+  }
+
+  const triage = output.triage as { kind?: string; reason?: string } | undefined;
+  if (triage && typeof triage.reason === "string") {
+    const label = triage.kind === "scope_change" ? "**Scope change**" : "**Feedback**";
+    return `${label} — ${triage.reason}`;
+  }
+
+  const diagnosis = output.diagnosis as { root_cause?: string; fix_plan?: string } | undefined;
+  if (diagnosis && typeof diagnosis.root_cause === "string") {
+    return `**Root cause:** ${diagnosis.root_cause}${diagnosis.fix_plan ? `\n\n**Fix plan:** ${diagnosis.fix_plan}` : ""}`;
+  }
+
+  if (typeof output.summary === "string" && output.summary.trim()) {
+    const tests = typeof output.tests_passed === "boolean"
+      ? `\n\n${output.tests_passed ? "✓ Tests passed on branch." : "⚠ Tests did not pass on last check."}`
+      : "";
+    return `${output.summary}${tests}`;
+  }
+
+  if (typeof output.text === "string" && output.text.trim()) {
+    return output.text;
+  }
+  return "";
 }
 
 // A tool's result arrives as JSON: a string as itself, anything else as compact JSON.
@@ -46,8 +117,26 @@ function reduceFeeds(feeds: Feeds, event: AgentEvent | "reset"): Feeds {
   feed.lastAt = event.timestamp;
   const id = event.tool_id ?? "";
   switch (event.type) {
+    case "message_handler_start":
+      feed.done = false;
+      feed.finalMessage = "";
+      feed.finalError = "";
+      break;
+    case "message_handler_end": {
+      feed.thinking = false;
+      feed.done = true;
+      const formatted = formatHandlerOutput(event.output);
+      feed.finalMessage = formatted || feed.replyTail || feed.finalMessage;
+      break;
+    }
+    case "message_handler_error":
+      feed.thinking = false;
+      feed.done = true;
+      feed.finalError = event.message ?? "Agent turn failed";
+      break;
     case "model_interaction_started":
       feed.thinking = true;
+      feed.done = false;
       feed.thoughtStale = true;
       feed.replyTail = "";
       break;

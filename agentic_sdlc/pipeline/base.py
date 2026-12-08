@@ -235,6 +235,8 @@ class AgentRun:
         if outcome.command:
             self._mark(f"gate:{key}", "completed", note=f"{outcome.command.name} after {_duration(waited)}")
             self._prove("D2", f"{key.capitalize()} gate: waited {_duration(waited)} for {outcome.command.name} on GitHub, using no compute")
+        elif outcome.comments and key == "clarify":
+            self._mark(f"gate:{key}", "completed", note=f"Answered after {_duration(waited)}")
         elif outcome.comments:
             self._mark(f"gate:{key}", "active", note=f"A comment after {_duration(waited)}; agents are on it")
         else:
@@ -494,6 +496,9 @@ class AgentRun:
         for step in self._state.steps:
             if step.status == "pending":
                 step.status = "skipped"
+            elif step.status == "active" and self._state.status in ("completed", "rolled_back", "stopped"):
+                step.status = "completed"
+                step.ended_at = step.ended_at or self._state.ended_at
         self._publish()
 
     def _prove(self, criterion: str, detail: str) -> None:

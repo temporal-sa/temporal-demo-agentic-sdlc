@@ -1014,82 +1014,324 @@ body {
   line-height: 1.45;
 }
 
-/* ---------- Pipeline Graph ---------- */
-.graph-frame {
+/* ---------- Pipeline Stage Rail (replaces clunky SVG graph) ---------- */
+.rail-frame {
   background: var(--surface-0);
   border: 1px solid var(--border);
-  padding: 0.85rem 1rem 0.65rem;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
 }
 
-.graph-head {
+.rail-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.6rem;
-  margin-bottom: 0.35rem;
+  gap: 0.65rem;
 }
 
-.pipeline-graph {
-  width: 100%;
-  height: auto;
-  max-height: 14rem;
-  display: block;
-}
-
-.pipeline-graph .edge { stroke: var(--slate-500); stroke-width: 2; fill: none; }
-.pipeline-graph .edge.done { stroke: var(--status, var(--indigo-300)); }
-.pipeline-graph [data-status] { --status: var(--slate-300); }
-.pipeline-graph [data-status="active"] { --status: var(--cyan); }
-.pipeline-graph [data-status="waiting"] { --status: var(--purple); }
-.pipeline-graph [data-status="retrying"] { --status: var(--yellow); }
-.pipeline-graph [data-status="completed"] { --status: var(--green); }
-.pipeline-graph [data-status="failed"] { --status: var(--red); }
-.pipeline-graph [data-status="skipped"] { --status: var(--slate-500); }
-.pipeline-graph .edge.done[data-status="pending"] { stroke: var(--slate-500); }
-.pipeline-graph .node {
-  fill: var(--surface-0);
-  stroke: var(--status, var(--slate-300));
-  stroke-width: 2.5;
-  cursor: pointer;
-  transition: fill 0.3s;
-}
-.pipeline-graph .node.completed,
-.pipeline-graph .node.failed { fill: var(--status); }
-.pipeline-graph .node.active { animation: node-pulse 1.4s ease-in-out infinite; }
-.pipeline-graph .node.waiting { animation: node-pulse 2.2s ease-in-out infinite; }
-.pipeline-graph .node.retrying { animation: node-pulse 1s ease-in-out infinite; }
-.pipeline-graph .node.selected { stroke-width: 4; }
-.pipeline-graph .node-label,
-.pipeline-graph .lane-label {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  fill: var(--indigo-100);
-  cursor: pointer;
-}
-.pipeline-graph .lane-label {
-  font-size: 11.5px;
-  paint-order: stroke;
-  stroke: var(--surface-0);
-  stroke-width: 6px;
-  stroke-linejoin: round;
-}
-.pipeline-graph.dense .node-label { font-size: 10.5px; }
-.pipeline-graph g[data-status="pending"] .node-label { fill: var(--slate-300); }
-.node-group[data-injected] .node { stroke: var(--red); stroke-dasharray: 3 2; }
-@keyframes node-pulse {
-  50% { fill: color-mix(in srgb, var(--status) 45%, transparent); }
-}
-
-.graph-legend {
+.rail-head-left,
+.rail-legend {
   display: flex;
-  gap: 0.9rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.legend-tag,
+.stage-role {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 0.1rem 0.36rem;
+  border: 1px solid var(--border);
+  background: var(--surface-0);
   color: var(--slate-300);
 }
-.graph-legend span { display: inline-flex; align-items: center; gap: 0.3rem; }
-.graph-legend .node { --status: var(--indigo-100); fill: var(--status); stroke: none; }
+
+.legend-tag.role-agent,
+.stage-role.role-agent {
+  color: var(--google-accent);
+  border-color: var(--google-border);
+  background: var(--google-bg);
+}
+
+.legend-tag.role-human,
+.stage-role.role-human {
+  color: #e6c7ff;
+  border-color: #543780;
+  background: #221536;
+}
+
+.legend-tag.role-sys,
+.stage-role.role-sys {
+  color: var(--slate-300);
+  border-color: var(--border);
+  background: var(--surface-1);
+}
+
+.rail-progress {
+  height: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.rail-progress span {
+  display: block;
+  height: 100%;
+  background: var(--grad-green);
+  transition: width 0.35s ease;
+}
+
+.stage-rail {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+  gap: 0.5rem;
+}
+
+.stage-tile {
+  text-align: left;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--slate-500);
+  padding: 0.58rem 0.68rem;
+  color: var(--off-white);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.stage-tile:hover {
+  background: var(--surface-3);
+  border-color: var(--uv-light);
+}
+
+.stage-tile:focus-visible,
+.lane-tile:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.stage-tile.selected,
+.lane-tile.selected {
+  border-color: var(--uv-light);
+  background: #1f2442;
+}
+
+.stage-tile.st-completed { border-top-color: var(--green); }
+.stage-tile.st-active { border-top-color: var(--cyan); background: #132533; }
+.stage-tile.st-waiting { border-top-color: var(--purple); background: #211636; }
+.stage-tile.st-retrying { border-top-color: var(--yellow); background: #262010; }
+.stage-tile.st-failed { border-top-color: var(--red); background: #2b1418; }
+.stage-tile.st-pending,
+.stage-tile.st-skipped { opacity: 0.72; }
+.stage-tile.st-pending:hover,
+.stage-tile.st-skipped:hover { opacity: 1; }
+.stage-tile.faulty { border-style: dashed; border-color: var(--red); }
+
+.stage-top {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.stage-num {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--slate-300);
+}
+
+.stage-role {
+  margin-left: auto;
+}
+
+.stage-mark {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  border: 1.5px solid var(--slate-500);
+  background: var(--surface-0);
+  color: var(--slate-300);
+}
+
+.stage-mark.st-completed {
+  background: var(--green);
+  border-color: var(--green);
+  color: var(--space-black);
+}
+
+.stage-mark.st-failed {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--space-black);
+}
+
+.stage-mark.st-active {
+  border-color: var(--cyan);
+  background: rgba(79, 216, 255, 0.22);
+  animation: stage-pulse 1.5s ease-in-out infinite;
+}
+
+.stage-mark.st-waiting {
+  border-color: var(--purple);
+  background: rgba(182, 100, 255, 0.24);
+  animation: stage-pulse 2.2s ease-in-out infinite;
+}
+
+.stage-mark.st-retrying {
+  border-color: var(--yellow);
+  background: rgba(254, 203, 47, 0.24);
+  color: var(--yellow);
+  animation: stage-pulse 1.1s ease-in-out infinite;
+}
+
+.rail-frame.is-closed .stage-mark {
+  animation: none;
+}
+
+@keyframes stage-pulse {
+  50% { box-shadow: 0 0 0 4px rgba(182, 100, 255, 0.22); }
+}
+
+.stage-name {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--off-white);
+  line-height: 1.25;
+}
+
+.stage-tile.st-pending .stage-name,
+.stage-tile.st-skipped .stage-name {
+  color: var(--slate-300);
+  font-weight: 400;
+}
+
+.stage-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+}
+
+.stage-dur {
+  color: var(--indigo-100);
+  font-variant-numeric: tabular-nums;
+}
+
+.stage-state {
+  color: var(--slate-300);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.63rem;
+}
+
+.stage-retry {
+  color: var(--yellow);
+  font-weight: 600;
+}
+
+/* Parallel coder branches & rollback strip */
+.lanes-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--border);
+}
+
+.lanes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.5rem;
+}
+
+.lane-tile {
+  text-align: left;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--slate-500);
+  padding: 0.62rem 0.78rem;
+  color: var(--off-white);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.lane-tile:hover {
+  border-color: var(--uv-light);
+  background: var(--surface-2);
+}
+
+.lane-tile.st-completed { border-left-color: var(--green); }
+.lane-tile.st-active { border-left-color: var(--cyan); }
+.lane-tile.st-retrying { border-left-color: var(--yellow); }
+.lane-tile.st-failed { border-left-color: var(--red); }
+
+.lane-tile-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lane-tile-name {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--off-white);
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lane-tile-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.76rem;
+  color: var(--slate-300);
+}
+
+.lane-tile-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-detail-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.58rem 0.75rem;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+
+.stage-detail-title {
+  color: var(--off-white);
+  font-weight: 500;
+}
+
+.stage-detail-text {
+  color: var(--indigo-100);
+  flex: 1;
+  min-width: 180px;
+}
 
 /* ---------- Elevated Human Gate Card (ApprovalCard aesthetic) ---------- */
 .approval-card {
@@ -1281,6 +1523,58 @@ body {
   color: var(--indigo-100);
   max-height: 220px;
   overflow-y: auto;
+}
+
+.output-box {
+  background: var(--surface-0);
+  border: 1px solid #1b6147;
+  padding: 0.7rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.output-box.is-error {
+  border-color: var(--red);
+  background: #2b1418;
+}
+
+.output-label {
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--green);
+}
+
+.output-box.is-error .output-label {
+  color: #ffb8b8;
+}
+
+.output-text {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--off-white);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.thinking-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.thinking-toggle summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--slate-300);
+  user-select: none;
+}
+
+.thinking-toggle summary:hover {
+  color: var(--indigo-100);
 }
 
 .tool-log {
@@ -1763,7 +2057,7 @@ body {
 /* ---------- Reduced Motion ---------- */
 @media (prefers-reduced-motion: reduce) {
   .grid-floor,
-  .pipeline-graph .node,
+  .stage-mark,
   .step .dot {
     animation: none !important;
   }
