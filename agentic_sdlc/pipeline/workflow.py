@@ -275,7 +275,8 @@ class IssueToProduction(AgentRun):
             reviews.append(("security", "security", "Security review agent"))
         for step, focus, reviewer_name in reviews:
             async with self._step(step):
-                reviewer = await self._start_agent(self._role(f"reviewer-{focus}"), self._request.models.reviewer,
+                model = self._request.models.security if focus == "security" else self._request.models.reviewer
+                reviewer = await self._start_agent(self._role(f"reviewer-{focus}"), model,
                                                    Workspace(repo=repo.repo, branch=self._integration_branch))
                 diff = await self._diff(repo.base_branch, self._integration_branch)
                 result = await self._turn(reviewer, "review", ReviewRequest(

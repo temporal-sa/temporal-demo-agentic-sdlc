@@ -36,7 +36,7 @@ from agentic_sdlc.pipeline.base import GITHUB_REFS
 from agentic_sdlc.pipeline.environments import DeployRequest, Environments
 from agentic_sdlc.sandbox import workflow_runner
 from agentic_sdlc.slots import HostSlotInput, Slot, SlotActivities
-from agentic_sdlc.web import sessions
+from agentic_sdlc.web import app as web_app, sessions
 from agentic_sdlc.web.app import app, state
 
 pytestmark = pytest.mark.skipif(shutil.which("redis-server") is None, reason="needs redis-server")
@@ -302,6 +302,29 @@ async def test_the_storefront_only_serves_this_copys_slots(demo):
     async with browser() as anyone:
         assert (await anyone.get("/apps/other-copy--s01/prod/")).status_code == 404
         assert (await anyone.get("/apps/agentic-sdlc/prod/")).status_code == 404  # not a slot queue
+
+
+async def test_baseline_production_storefront_is_available_before_a_scenario(demo, monkeypatch):
+    async def fake_fetch(ref: str, path: str):
+        assert ref == config.BASELINE_REF
+        if path == "index.html":
+            return 200, b"<html><body><h1>Storefront</h1></body></html>", "text/html; charset=utf-8"
+        return 404, b"not found", "text/plain"
+
+    monkeypatch.setattr(web_app, "_fetch_file", fake_fetch)
+    async with browser() as anyone:
+        overview = (await anyone.get("/api/overview")).json()
+        assert overview["slot"] is None
+        assert overview["apps"] is None
+        assert overview["prod_storefront_url"] == "/apps/baseline/prod/"
+
+        redirect = await anyone.get("/apps/baseline/prod", follow_redirects=False)
+        assert redirect.status_code == 307 and redirect.headers["location"] == "/apps/baseline/prod/"
+
+        page = await anyone.get("/apps/baseline/prod/")
+        assert page.status_code == 200
+        assert "Storefront" in page.text and "prod · baseline" in page.text
+        assert (await anyone.post("/apps/baseline/prod/__beacon")).status_code == 204
 
 
 # -- Agent events --------------------------------------------------------------------------

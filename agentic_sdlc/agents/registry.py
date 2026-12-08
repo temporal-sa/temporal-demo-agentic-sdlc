@@ -15,9 +15,9 @@ from agentic_sdlc.models import ModelChoice, Provider
 # Override per environment with AGENT_MODELS_<PROVIDER>: a comma-separated list whose first
 # entry is that provider's default.
 DEFAULT_ALLOWLIST: dict[Provider, tuple[str, ...]] = {
-    "anthropic": ("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"),
-    "openai": ("gpt-5.5", "gpt-5.4-mini"),
-    "google": ("gemini-3.6-flash", "gemini-3.1-pro-preview"),
+    "anthropic": ("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"),
+    "google": ("gemini-4-hydrogen", "gemini-4-carbon"),
+    "openai": ("gpt-5.4-mini", "gpt-5.5"),
 }
 
 _KEY_ENV: dict[Provider, tuple[str, ...]] = {
@@ -90,7 +90,8 @@ def build_registry():
 
 def settings_for(choice: ModelChoice):
     """Per-provider settings. Claude 5.x needs adaptive thinking with an effort level, which
-    the generic ``thinking`` setting doesn't send in the Pydantic AI version we pin."""
+    the generic ``thinking`` setting doesn't send in the Pydantic AI version we pin. Prompt
+    caching on instructions, tools and message history keeps multi-turn token costs down."""
     from pydantic_ai.settings import ModelSettings
 
     if choice.provider == "anthropic":
@@ -102,6 +103,14 @@ def settings_for(choice: ModelChoice):
             anthropic_effort="medium",
             anthropic_cache_instructions=True,
             anthropic_cache_tool_definitions=True,
+            anthropic_cache_messages=True,
+        )
+    if choice.provider == "google":
+        from pydantic_ai.models.google import GoogleModelSettings
+
+        return GoogleModelSettings(
+            max_tokens=16_000,
+            google_thinking_config={"include_thoughts": True, "thinking_level": "MEDIUM"},
         )
     if choice.provider == "openai":
         from pydantic_ai.models.openai import OpenAIResponsesModelSettings

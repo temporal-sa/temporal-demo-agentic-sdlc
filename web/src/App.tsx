@@ -1,163 +1,346 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Config, type Overview } from "./api";
 import { usePoll, useRunStream } from "./live";
-import { ACTS, type ActKey } from "./story";
-import { ChangeAct, HardAct, ProofAct, ResultAct, WhyAct } from "./components/Acts";
-import { ScenarioDialog } from "./components/ScenarioDialog";
+import { Starfield } from "./components/Starfield";
+import { ScenarioLauncher, ScenarioModal, type StartedScenario } from "./components/ScenarioLauncher";
 import { RunConsole } from "./components/RunConsole";
 import { BreakThings } from "./components/BreakThings";
+import { StorefrontPanel } from "./components/Panels";
+import { VersionsPanel } from "./components/VersionsPanel";
 import logo from "./kit/brand/temporal-logo.svg";
 
-const RUN_KIND: Record<string, string> = { issue: "Issue", dependency: "Bump", review: "Review" };
+const RUN_KIND_TAG: Record<string, string> = {
+  issue: "ISSUE",
+  dependency: "BUMP",
+  review: "REVIEW",
+};
+
+const SUMMARY_PILL: Record<string, string> = {
+  running: "running",
+  waiting: "awaiting",
+  completed: "completed",
+  rolled_back: "retrying",
+  failed: "failed",
+  cancelled: "idle",
+  stopped: "idle",
+};
 
 export function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const { data: session, refresh } = usePoll<Overview>("/api/overview", 3000);
-  const [act, setAct] = useState<ActKey>("live");
   const [runId, setRunId] = useState<string | null>(() => {
-    // A stale link (an old run ID format) would 400 on every stream reconnect.
     const fromUrl = new URLSearchParams(location.search).get("run");
     return fromUrl && /^(issue|pr|review)-\d{1,7}$/.test(fromUrl) ? fromUrl : null;
   });
-  // After Reset, stay idle instead of jumping back to the run it just stopped.
+  const [showHome, setShowHome] = useState(false);
   const [idleAfterReset, setIdleAfterReset] = useState(false);
-  const [dialog, setDialog] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  // After starting a scenario, switch to the next new run once its webhook has started it.
   const [followNext, setFollowNext] = useState<string | null>(null);
-  // Only a browser that holds a slot has runs; without one the stream would 404 forever.
+
   const hasSlot = Boolean(session?.slot);
   const { view, feeds, freshness } = useRunStream(hasSlot ? runId : null);
   const hadSlot = useRef(false);
   const resetting = useRef(false);
 
-  useEffect(() => { api<Config>("/api/config").then(setConfig).catch((e) => setToast(e.message)); }, []);
   useEffect(() => {
-    if (!runId && session?.runs.length) {
+    api<Config>("/api/config")
+      .then(setConfig)
+      .catch((e) => setToast(e.message));
+  }, []);
+
+  useEffect(() => {
+    if (!runId && !showHome && session?.runs.length) {
       const open = session.runs.find((r) => !r.closed);
-      if (open) { setRunId(open.run_id); setIdleAfterReset(false); }
-      else if (!idleAfterReset) setRunId(session.runs[0].run_id);
+      if (open) {
+        setRunId(open.run_id);
+        setIdleAfterReset(false);
+      } else if (!idleAfterReset) {
+        setRunId(session.runs[0].run_id);
+      }
     }
     if (followNext !== null && session?.runs.length && session.runs[0].run_id !== followNext) {
       setRunId(session.runs[0].run_id);
-      setAct("live");
+      setShowHome(false);
       setFollowNext(null);
     }
-  }, [session, runId, followNext, idleAfterReset]);
+  }, [session, runId, showHome, followNext, idleAfterReset]);
+
   useEffect(() => {
     if (!session) return;
-    if (session.slot) { hadSlot.current = true; return; }
+    if (session.slot) {
+      hadSlot.current = true;
+      return;
+    }
     if (hadSlot.current) {
-      // The lease ended without this browser pressing Reset (it expired, or was released in another tab).
       hadSlot.current = false;
       if (!resetting.current) setToast("Your session has ended. Start a scenario to begin a new one.");
       resetting.current = false;
     }
     setRunId(null);
   }, [session]);
+
   useEffect(() => {
     const url = new URL(location.href);
-    if (runId) url.searchParams.set("run", runId); else url.searchParams.delete("run");
+    if (runId) url.searchParams.set("run", runId);
+    else url.searchParams.delete("run");
     history.replaceState(null, "", url);
   }, [runId]);
-  useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); } }, [toast]);
 
-  // Keyboard: 1–6 switch acts, N starts a scenario. Keys aimed at form fields are ignored.
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Keyboard shortcut: N opens scenario launcher when not typing in an input.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable || e.metaKey || e.ctrlKey) return;
-      const n = Number(e.key);
-      if (n >= 1 && n <= ACTS.length) setAct(ACTS[n - 1].key);
-      if (e.key === "n") setDialog(true);
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable || e.metaKey || e.ctrlKey) {
+        return;
+      }
+      if (e.key === "n" && runId) setModalOpen(true);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [runId]);
 
   const fail = (message: string) => setToast(message);
   const control = (path: string, body?: unknown) =>
-    api(path, { method: "POST", json: body }).then(refresh).catch((e: Error) => fail(e.message));
+    api(path, { method: "POST", json: body })
+      .then(refresh)
+      .catch((e: Error) => fail(e.message));
+
+  const handleStarted = (started: StartedScenario) => {
+    setModalOpen(false);
+    if (!started.open_pr) {
+      setToast(`Started on GitHub: ${started.url}. Waiting for GitHub's webhook to start the Temporal Workflow.`);
+    }
+    setFollowNext(session?.runs[0]?.run_id ?? "");
+    setIdleAfterReset(false);
+    refresh();
+    api<Config>("/api/config")
+      .then(setConfig)
+      .catch(() => undefined);
+  };
 
   if (!config || !session) {
-    return <div className="loading"><img src={logo} alt="Temporal" /><p className="muted">Connecting…</p></div>;
+    return (
+      <>
+        <Starfield busy={false} />
+        <div className="loading">
+          <img src={logo} alt="Temporal" />
+          <p className="mono muted-line">Connecting to Agentic SDLC…</p>
+        </div>
+      </>
+    );
   }
 
-  const live = view && !view.closed;
-  return (
-    <div className="shell">
-      <header className="topbar">
-        <div className="brand">
-          <img src={logo} alt="Temporal" />
-          <span className="brand-divider" />
-          <span className="heading">Agentic SDLC</span>
-        </div>
-        <nav className="segmented acts" aria-label="Story">
-          {ACTS.map((a, i) => (
-            <button key={a.key} aria-current={act === a.key || undefined} onClick={() => setAct(a.key)}>
-              <span className="mono muted">{i + 1}</span> {a.label}
-            </button>
-          ))}
-        </nav>
-        <div className="topbar-actions">
-          <span className="freshness" data-state={runId ? freshness : "idle"}><span className="dot" />{runId ? (freshness === "live" ? "Live" : freshness === "stale" ? "Reconnecting" : "Connecting") : "Idle"}</span>
-          {session.slot && (
-            <span className="workers mono" data-status={session.workers.length ? "completed" : "waiting"}>
-              <span className="status-dot" />
-              {session.workers.length ? session.workers.map((w) => w.version).join(" + ") + " workers" : "no workers"}
-            </span>
-          )}
-        </div>
-      </header>
+  const live = Boolean(view && !view.closed);
+  const isBusy = Boolean(session.runs.some((r) => !r.closed && r.status === "running"));
+  const prodStoreUrl =
+    session.prod_storefront_url ?? (session.apps ? `${session.apps}/prod/` : "/apps/baseline/prod/");
+  const activeRunView = !showHome && view ? view : null;
 
-      <div className="body no-rail">
-        <main className="stage">
-          {act === "result" && <ResultAct session={session} config={config} onOpenRun={(id) => { setRunId(id); setAct("live"); }} onStart={() => setDialog(true)} />}
-          {act === "why" && <WhyAct />}
-          {act === "hard" && <HardAct />}
-          {act === "change" && <ChangeAct session={session} config={config} onError={fail} />}
-          {act === "proof" && <ProofAct />}
-          {act === "live" && (view ? <RunConsole view={view} feeds={feeds} config={config} onError={fail} /> : (
-            <div className="empty-stage">
-              <h1 className="display">The agents work on GitHub. This is the view from inside.</h1>
-              <p className="lede">
-                Agents answer on <span className="mono">{config.repo}</span>, and every step they take shows up here.
-              </p>
-              <button className="button primary ultraviolet" onClick={() => setDialog(true)}>Start a scenario</button>
+  return (
+    <>
+      <Starfield busy={isBusy} />
+
+      <div className="shell">
+        <header className="topbar">
+          <div className="brand-block">
+            <span className="eyebrow">
+              TEMPORAL AGENTIC SDLC · {config.repo}
+              {session.slot ? ` · ${session.slot.queue}` : ""}
+            </span>
+            <div className="brand-row">
+              <img src={logo} alt="Temporal" className="brand-logo" />
+              <span className="brand-sep" aria-hidden="true" />
+              <h1 className="app-title">Agentic SDLC Operations</h1>
             </div>
-          ))}
+          </div>
+
+          <div className="topbar-controls">
+            {session.slot && (
+              <span className={`service-pill ${session.workers.length ? "online" : "offline"}`}>
+                <span className={`dot ${session.workers.length ? "online" : "offline"}`} />
+                {session.workers.length
+                  ? `Workers: ${[...new Set(session.workers.map((w) => w.version))].join(" + ")}`
+                  : "Workers: Offline"}
+              </span>
+            )}
+
+            <a
+              className="btn-outline store-cta"
+              href={prodStoreUrl}
+              target="_blank"
+              rel="noreferrer"
+              title="Open the current Production storefront (baseline before any scenario ships)"
+            >
+              <span className="dot online" />
+              Production Store ↗
+            </a>
+
+            <a
+              className="btn-outline"
+              href={`https://github.com/${config.repo}/pulls`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              GitHub PRs ↗
+            </a>
+
+            {activeRunView && (
+              <button
+                type="button"
+                className="btn-primary small"
+                onClick={() => setModalOpen(true)}
+                title="Shortcut: N"
+              >
+                + Start Scenario
+              </button>
+            )}
+
+            {session.slot && (
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => {
+                  if (confirm("Stop this session's runs and close its issues and PRs on GitHub?")) {
+                    resetting.current = true;
+                    control("/api/reset").then(() => {
+                      setIdleAfterReset(true);
+                      setShowHome(false);
+                      setRunId(null);
+                    });
+                  }
+                }}
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </header>
+
+        {toast && (
+          <div className="toast-banner" role="status">
+            <span>{toast}</span>
+            <button type="button" className="btn-link" onClick={() => setToast(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* Session Runs & Fault Injection Strip (shown once a session has runs or a leased slot) */}
+        {(session.runs.length > 0 || session.slot) && (
+          <section className="panel control-strip">
+            <div className="run-switcher">
+              <button
+                type="button"
+                className={`run-tab ${!activeRunView ? "active" : ""}`}
+                onClick={() => setShowHome(true)}
+              >
+                <span className="meta-chip">LAUNCHER</span>
+                <span className="run-tab-title">Scenarios &amp; Store</span>
+              </button>
+
+              {session.runs.map((r) => (
+                <button
+                  key={r.run_id}
+                  type="button"
+                  className={`run-tab ${!showHome && runId === r.run_id ? "active" : ""}`}
+                  onClick={() => {
+                    setRunId(r.run_id);
+                    setShowHome(false);
+                  }}
+                >
+                  <span className="meta-chip">{RUN_KIND_TAG[r.kind] ?? r.kind}</span>
+                  <span className="run-tab-title">{r.title}</span>
+                  {r.version && <span className="meta-chip">{r.version}</span>}
+                  <span className={`status-pill ${SUMMARY_PILL[r.status] ?? "idle"}`}>
+                    {r.status.replace("_", " ")}
+                  </span>
+                </button>
+              ))}
+
+              {runId && !showHome && (
+                <span className="stream-chip meta-chip">
+                  stream: {freshness === "live" ? "connected" : freshness === "stale" ? "reconnecting" : "connecting"}
+                </span>
+              )}
+            </div>
+
+            <BreakThings
+              session={session}
+              config={config}
+              view={view}
+              live={live}
+              refresh={refresh}
+              notify={fail}
+            />
+          </section>
+        )}
+
+        {/* Main Stage: Either Active Run Workbench or Landing Launcher + Baseline Storefront */}
+        <main className="main-stage">
+          {activeRunView ? (
+            <RunConsole
+              view={activeRunView}
+              feeds={feeds}
+              config={config}
+              session={session}
+              onError={fail}
+              onStop={() => {
+                if (confirm(`Stop "${activeRunView.run.title}"?`)) {
+                  control(`/api/runs/${activeRunView.run.run_id}/stop`);
+                }
+              }}
+            />
+          ) : (
+            <div className="landing-grid">
+              <section className="panel">
+                <ScenarioLauncher config={config} onStarted={handleStarted} inline />
+              </section>
+
+              <div className="panel-stack">
+                <section className="panel">
+                  <div className="step-head" style={{ marginBottom: "0.75rem" }}>
+                    <div>
+                      <h2 className="section-label" style={{ margin: 0 }}>
+                        Current Production Storefront
+                      </h2>
+                      <span className="muted-line">
+                        {session.environments.stable_sha
+                          ? "Serving your session's latest promoted commit."
+                          : "Unmodified baseline production storefront (before any agent change ships)."}
+                      </span>
+                    </div>
+                  </div>
+                  <StorefrontPanel
+                    environments={session.environments}
+                    apps={session.apps}
+                    prodStorefrontUrl={prodStoreUrl}
+                    canaryFault={session.canary_fault}
+                  />
+                </section>
+
+                <section className="panel">
+                  <VersionsPanel session={session} onError={fail} compact />
+                </section>
+              </div>
+            </div>
+          )}
         </main>
       </div>
 
-      <footer className="presenter-bar">
-        <div className="bar-group">
-          <button className="button small primary ultraviolet" onClick={() => setDialog(true)} title="Shortcut: N">Start a scenario</button>
-          <select className="run-picker" value={runId ?? ""} onChange={(e) => { setRunId(e.target.value || null); setAct("live"); }} aria-label="Run">
-            {session.runs.length === 0 && <option value="">No runs yet</option>}
-            {session.runs.map((r) => <option key={r.run_id} value={r.run_id}>{RUN_KIND[r.kind]} · {r.title.slice(0, 44)} · {r.status.replace("_", " ")} · {r.version}</option>)}
-          </select>
-          <button className="button small secondary ultraviolet" disabled={!live} title="Cancel this run; its issue or PR stays on GitHub"
-            onClick={() => view && confirm(`Stop “${view.run.title}”?`) && control(`/api/runs/${view.run.run_id}/stop`)}>Stop run</button>
-        </div>
-        <BreakThings session={session} config={config} view={view} live={live} refresh={refresh} notify={fail} />
-        <div className="bar-group">
-          <button className="button small secondary ultraviolet" disabled={!session.slot} onClick={() => {
-            if (confirm("Stop this session's runs and close its issues and PRs?")) {
-              resetting.current = true;
-              control("/api/reset").then(() => { setIdleAfterReset(true); setRunId(null); });
-            }
-          }}>Reset</button>
-        </div>
-      </footer>
-
-      {dialog && <ScenarioDialog config={config} onClose={() => setDialog(false)} onStarted={(started) => {
-        setDialog(false);
-        if (!started.open_pr) setToast(`Started on GitHub: ${started.url}. The run appears here when GitHub's webhook arrives.`);
-        setFollowNext(session.runs[0]?.run_id ?? "");
-        refresh();
-        api<Config>("/api/config").then(setConfig).catch(() => undefined);
-      }} />}
-      {toast && <div className="toast-stack"><div className="toast" role="status">{toast}</div></div>}
-    </div>
+      {modalOpen && (
+        <ScenarioModal
+          config={config}
+          onClose={() => setModalOpen(false)}
+          onStarted={handleStarted}
+        />
+      )}
+    </>
   );
 }

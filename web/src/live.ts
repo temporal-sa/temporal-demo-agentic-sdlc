@@ -12,6 +12,8 @@ export interface AgentFeed {
   inTokens: number;
   outTokens: number;
   thinking: boolean;
+  thought: string;
+  thoughtStale: boolean;
   replyTail: string;
   tools: ToolCall[];
   approvals: ToolCall[];
@@ -21,7 +23,7 @@ export interface AgentFeed {
 type Feeds = Record<string, AgentFeed>;
 
 function emptyFeed(id: string): AgentFeed {
-  return { id, modelCalls: 0, inTokens: 0, outTokens: 0, thinking: false, replyTail: "", tools: [], approvals: [], lastAt: 0 };
+  return { id, modelCalls: 0, inTokens: 0, outTokens: 0, thinking: false, thought: "", thoughtStale: false, replyTail: "", tools: [], approvals: [], lastAt: 0 };
 }
 
 // A tool's result arrives as JSON: a string as itself, anything else as compact JSON.
@@ -46,6 +48,7 @@ function reduceFeeds(feeds: Feeds, event: AgentEvent | "reset"): Feeds {
   switch (event.type) {
     case "model_interaction_started":
       feed.thinking = true;
+      feed.thoughtStale = true;
       feed.replyTail = "";
       break;
     case "model_interaction_ended":
@@ -54,8 +57,17 @@ function reduceFeeds(feeds: Feeds, event: AgentEvent | "reset"): Feeds {
       feed.inTokens += event.usage?.input_tokens ?? 0;
       feed.outTokens += event.usage?.output_tokens ?? 0;
       break;
+    case "thought_summary": {
+      const chunk = event.delta?.content_delta ?? event.delta?.content ?? "";
+      if (chunk) {
+        const base = feed.thoughtStale ? "" : feed.thought;
+        feed.thoughtStale = false;
+        feed.thought = (base + chunk).slice(-6000);
+      }
+      break;
+    }
     case "reply_delta":
-      feed.replyTail = (feed.replyTail + (event.text ?? "")).slice(-220);
+      feed.replyTail = (feed.replyTail + (event.text ?? "")).slice(-1200);
       break;
     case "tool_requested":
       // Pydantic AI returns structured output through a tool named final_result; it isn't agent work.

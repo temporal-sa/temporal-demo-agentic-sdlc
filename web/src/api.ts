@@ -3,7 +3,7 @@
 export type StepStatus = "pending" | "active" | "waiting" | "retrying" | "completed" | "failed" | "skipped";
 
 export interface ModelChoice { provider: "anthropic" | "openai" | "google"; model: string }
-export interface RoleModels { planner: ModelChoice; coder: ModelChoice; reviewer: ModelChoice }
+export interface RoleModels { planner: ModelChoice; coder: ModelChoice; reviewer: ModelChoice; security?: ModelChoice }
 export interface Usage { model: string; requests: number; input_tokens: number; output_tokens: number; cost_usd: number }
 
 export interface Step {
@@ -68,6 +68,7 @@ export interface RunSummary {
 /** Everything this session is running: its runs, environments and workers. Empty until it starts a scenario. */
 export interface Overview {
   runs: RunSummary[]; environments: Environments; workers: Worker[]; apps: string | null;
+  prod_storefront_url?: string;
   slot: Slot | null; canary_fault?: CanaryFault | null; outages?: Outages;
 }
 
@@ -85,7 +86,8 @@ export type Criterion = "D1" | "D2" | "D3" | "D4" | "D5" | "D6" | "D7";
 export interface AgentEvent {
   agent_workflow_id: string; offset: number; timestamp: number; type: string;
   tool_id?: string; tool_name?: string; tool_input?: Record<string, unknown>; tool_output?: unknown; message?: string;
-  text?: string; model?: string | null; usage?: { input_tokens?: number | null; output_tokens?: number | null } | null;
+  text?: string; delta?: { content?: string; content_delta?: string; [key: string]: unknown };
+  model?: string | null; usage?: { input_tokens?: number | null; output_tokens?: number | null } | null;
   [key: string]: unknown;
 }
 

@@ -26,12 +26,13 @@ class ModelChoice(BaseModel):
 
 
 class RoleModels(BaseModel):
-    """Which model each agent role uses. The reviewer defaults to a different provider from
-    the coder, so a second model family checks the first one's work."""
+    """Which model each agent role uses. Alternating providers across stages lets a second
+    model family check the first one's work while keeping token spend down."""
 
-    planner: ModelChoice = Field(default_factory=lambda: ModelChoice(model="claude-opus-5-5"))
-    coder: ModelChoice = Field(default_factory=ModelChoice)
-    reviewer: ModelChoice = Field(default_factory=lambda: ModelChoice(provider="openai", model="gpt-5.5"))
+    planner: ModelChoice = Field(default_factory=lambda: ModelChoice(provider="anthropic", model="claude-sonnet-5-5"))
+    coder: ModelChoice = Field(default_factory=lambda: ModelChoice(provider="google", model="gemini-4-hydrogen"))
+    reviewer: ModelChoice = Field(default_factory=lambda: ModelChoice(provider="anthropic", model="claude-sonnet-5-5"))
+    security: ModelChoice = Field(default_factory=lambda: ModelChoice(provider="google", model="gemini-4-hydrogen"))
 
 
 class Workspace(BaseModel):

@@ -33,6 +33,7 @@ from fastapi.responses import (
     FileResponse,
     HTMLResponse,
     JSONResponse,
+    RedirectResponse,
     StreamingResponse,
 )
 from fastapi.staticfiles import StaticFiles
@@ -222,10 +223,12 @@ async def overview(ctx: Ctx = Depends(context)):
     """The console's landing view: this session's runs, environments, workers. A browser that
     hasn't started a scenario yet has none of them."""
     if ctx.lease is None:
-        return {"runs": [], "environments": EnvState().model_dump(), "workers": [], "apps": None, "slot": None}
+        return {"runs": [], "environments": EnvState().model_dump(), "workers": [], "apps": None, "slot": None,
+                "prod_storefront_url": "/apps/baseline/prod/"}
     queue = ctx.lease.queue
     runs, env, workers = await asyncio.gather(_list_runs(ctx.lease), _environments(queue), _workers(queue))
     return {"runs": runs, "environments": env.model_dump(), "workers": workers, "apps": f"/apps/{queue}",
+            "prod_storefront_url": f"/apps/{queue}/prod/",
             "slot": slot_json(ctx.lease), "canary_fault": await _canary_fault(queue, env),
             "outages": await faults.outages(queue)}
 
@@ -679,6 +682,29 @@ def own_slot_queue(queue: str) -> str:
     return queue
 
 
+@app.get("/apps/baseline/prod")
+async def baseline_storefront_redirect():
+    return RedirectResponse("/apps/baseline/prod/", status_code=307)
+
+
+@app.get("/apps/baseline/prod/{path:path}")
+async def serve_baseline_storefront(path: str):
+    """Serve the unmodified baseline production storefront so visitors can inspect it before
+    starting any scenario or leasing a session slot."""
+    path = path or "index.html"
+    ref = config.BASELINE_REF
+    status, content, media_type = await _fetch_file(ref, path)
+    if path == "index.html" and status == 200:
+        content = _badge(content, "prod", ref, False)
+    return Response(content, status_code=status, media_type=media_type,
+                    headers={"X-Commit": ref[:12], "Cache-Control": "no-store"})
+
+
+@app.post("/apps/baseline/prod/__beacon")
+async def baseline_storefront_beacon():
+    return Response(status_code=204)
+
+
 @app.get("/apps/{queue}/{env}/{path:path}")
 async def serve_storefront(queue: str, env: Literal["staging", "prod", "canary"], path: str, request: Request):
     """Serve a slot's storefront exactly as committed: files are fetched from GitHub at an
@@ -759,7 +785,8 @@ def _media_type(path: str) -> str:
 
 def _badge(content: bytes, env: str, sha: str, is_canary: bool) -> bytes:
     """A small corner label so the audience can tell which environment and commit they see."""
-    label = f"{'canary' if is_canary else env} · {sha[:7]}"
+    ref = sha[:7] if len(sha) > 12 else sha
+    label = f"{'canary' if is_canary else env} · {ref}"
     color = "#fecb2f" if is_canary else ("#4fd8ff" if env == "staging" else "#1ff1a5")
     badge = (f'<div style="position:fixed;bottom:12px;right:12px;z-index:9999;font:600 12px ui-monospace,monospace;'
              f'background:#141414;color:{color};padding:6px 10px;border-radius:6px;opacity:.9">{label}</div>')
