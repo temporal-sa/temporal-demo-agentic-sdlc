@@ -409,3 +409,118 @@ async def test_an_agents_events_stream_to_the_console_from_its_workflow(demo, mo
     finally:
         server.should_exit = True
         await serving
+
+
+async def test_agent_kit_console_serves_ui_and_scopes_sessions_to_slot(demo, monkeypatch):
+    """The packaged Agent Kit Console UI is mounted at /agent-kit/, serves its frontend assets,
+    lists and streams only the caller's leased slot's agents, and keeps the registry read-only."""
+    import re
+
+    import uvicorn
+    from pydantic_ai.durable_exec.temporal import AgentPlugin
+    from temporal_agent_kit.agent_protocol import AgentConfig
+
+    from agentic_sdlc.activities.agent_turn import AgentTurn, AgentTurnActivities, AgentTurnResult
+    from agentic_sdlc.agents import runtime, workflows
+    from agentic_sdlc.agents.tools import ALL_TOOLS
+    from agentic_sdlc.models import AgentInit, ModelChoice, PlanRequest
+    from agentic_sdlc.temporal_client import connect
+
+    monkeypatch.setattr(fake_model.SCRIPT, "behavior", "answer")
+    client, _fakes, copy = demo
+    monkeypatch.setenv("TEMPORAL_ADDRESS", client.service_client.config.target_host)
+    agent_client = await connect(tools=ALL_TOOLS)
+    agent_queue = f"{copy}-agents"
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, lifespan="off", log_level="warning"))
+    serving = asyncio.create_task(server.serve())
+
+    try:
+        await until(lambda: _true(server.started))
+        async with (
+            Worker(agent_client, task_queue=agent_queue, workflows=[workflows.PlannerAgent],
+                   activities=AgentTurnActivities(agent_client).activities(),
+                   plugins=[AgentPlugin(agent) for agent in runtime.ALL_AGENTS], workflow_runner=workflow_runner()),
+            httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=None) as maya,
+            httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=None) as sam,
+        ):
+            # Redirect preserves query parameters and serves the packaged UI and its assets.
+            redir = await maya.get("/agent-kit?s=abc", follow_redirects=False)
+            assert redir.status_code == 307
+            assert redir.headers["location"] == "/agent-kit/?s=abc"
+
+            index = await maya.get("/agent-kit/")
+            assert index.status_code == 200
+            assert "Temporal Agent UI" in index.text
+            asset_match = re.search(r'src="\./(assets/[^"]+\.js)"', index.text)
+            assert asset_match is not None
+            assert (await maya.get(f"/agent-kit/{asset_match.group(1)}")).status_code == 200
+
+            # Registry lists all three agents and rejects writes.
+            agents_resp = await maya.get("/agent-kit/api/agents")
+            assert agents_resp.status_code == 200
+            assert {a["workflow_type"] for a in agents_resp.json()["agents"]} == {
+                "PlannerAgent", "CoderAgent", "ReviewerAgent"
+            }
+            assert (await maya.post("/agent-kit/api/sessions", json={"agent_workflow_type": "PlannerAgent"})).status_code == 409
+            assert (await maya.delete("/agent-kit/api/agents/planner")).status_code == 403
+
+            # Maya starts a scenario and runs a real PlannerAgent in her slot.
+            assert (await start_scenario(maya)).status_code == 200
+            mine = config.slot_queue(1, copy)
+            agent_id = f"{mine}.gh.issue-9.planner"
+            await agent_client.start_workflow(
+                "PlannerAgent", args=[AgentConfig(), AgentInit(run_id="issue-9", model=ModelChoice(provider="google", model="fake"))],
+                id=agent_id, task_queue=agent_queue)
+            await agent_client.execute_activity(
+                "run_agent_turn",
+                AgentTurn(workflow_id=agent_id, handler="clarify", update_id=f"{agent_id}:clarify:1",
+                          payload=PlanRequest(issue_title="Free shipping", issue_body="Over $75").model_dump(mode="json")),
+                id=f"{agent_id}-turn-1", task_queue=agent_queue, result_type=AgentTurnResult,
+                schedule_to_close_timeout=timedelta(seconds=60))
+            await agent_client.get_workflow_handle(agent_id).signal("close")
+
+            # Maya sees her agent in the Agent Kit Console session list and can inspect + attach to it.
+            listed: list[dict] = []
+
+            async def has_session() -> bool:
+                resp = await maya.get("/agent-kit/api/sessions")
+                assert resp.status_code == 200
+                found = [s for s in resp.json()["sessions"] if s["workflow_id"] == agent_id]
+                if found:
+                    listed[:] = found
+                    return True
+                return False
+
+            await until(has_session)
+            assert listed[0]["agent_workflow_type"] == "PlannerAgent"
+            assert listed[0]["title"] == "issue-9 · planner"
+            assert listed[0]["temporal_workflows_url"].endswith("/workflows")
+
+            detail = await maya.get(f"/agent-kit/api/sessions/{agent_id}")
+            assert detail.status_code == 200
+            assert detail.json()["workflow_id"] == agent_id
+
+            sse_events: list[str] = []
+            async with maya.stream("GET", f"/agent-kit/api/attach?session_id={agent_id}&from_offset=0") as resp:
+                assert resp.status_code == 200
+                async for line in resp.aiter_lines():
+                    if line.startswith("event: "):
+                        kind = line.removeprefix("event: ")
+                        sse_events.append(kind)
+                        if kind == "turn_end":
+                            break
+            assert {"model_interaction_started", "reply_delta", "model_interaction_ended", "message_handler_end"} <= set(sse_events)
+
+            # Sam (no slot) sees no sessions and cannot inspect or attach to Maya's agent.
+            assert (await sam.get("/agent-kit/api/sessions")).json()["sessions"] == []
+            assert (await sam.get(f"/agent-kit/api/sessions/{agent_id}")).status_code == 404
+            assert (await sam.get(f"/agent-kit/api/attach?session_id={agent_id}")).status_code == 404
+            assert (await sam.get(f"/agent-kit/api/status/{agent_id}")).status_code == 404
+            assert (await sam.post("/agent-kit/api/messages", json={"session_id": agent_id, "message": "hi"})).status_code == 404
+    finally:
+        server.should_exit = True
+        await serving

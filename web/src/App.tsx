@@ -184,6 +184,16 @@ export function App() {
 
             <a
               className="btn-outline"
+              href="/agent-kit/"
+              target="_blank"
+              rel="noreferrer"
+              title="Open the Temporal Agent Kit Console to inspect agent sessions and event streams"
+            >
+              Agent Kit Console ↗
+            </a>
+
+            <a
+              className="btn-outline"
               href={`https://github.com/${config.repo}/pulls`}
               target="_blank"
               rel="noreferrer"
