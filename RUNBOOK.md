@@ -29,14 +29,17 @@ The seven decision criteria in the console's left rail are the problems, and eac
 - **Sessions.** Starting a scenario leases you a *session slot*: your own task queue, Workers, environments, faults and GitHub label (`agentic-sdlc:<copy>--sNN`). Opening the console claims nothing, so other people on the page never see your runs. The lease lasts 2 hours after your last action (starting, stopping, a fault, a crash, or a comment on your run's issue or PR; watching never extends it). **Reset** releases it at once. The hosted copy has 8 slots, a crashable workspace 2. When all are taken, **Start a scenario** says so; wait, or free a stuck one ([below](#when-something-goes-wrong)).
 - **Nothing is pre-run.** Act 1 shows "No change has shipped in this session yet" until your first issue run finishes. If you want the result to open the talk, run one before the audience arrives: start an issue scenario on auto merge, reply `approve` to the plan and again to production, and let it finish (about 5 minutes), without pressing Reset.
 - **Open three tabs:** the console, the Temporal UI, and [the repo's pull requests](https://github.com/temporal-sa/agentic-sdlc-storefront/pulls). Sign in to GitHub as yourself; you'll be commenting.
+- **Agent Kit Console (`/agent-kit/`):** click **Agent Kit Console ↗** in the top right of the console to open the packaged Temporal Agent Kit UI (`https://agentic-sdlc.tmprl-demo.cloud/agent-kit/` hosted, `http://localhost:8000/agent-kit/` locally). It lists the `PlannerAgent`, `CoderAgent` and `ReviewerAgent` sessions started in your browser's leased slot — empty until you start a scenario, isolated from other presenters' slots, and read-only for registration (scenarios still start from the main console). See [Inspecting agents in the Agent Kit Console](#inspecting-agents-in-the-agent-kit-console) for navigating from the Agent Bay into a session's State Flow.
 - **Only `temporal-sa` org members are heard.** Approvals, commands and comments from anyone else show as "Ignored" in the **Conversation** tab and never reach an agent. Your audience can watch, but only org members can drive.
 - **`approve` works with or without the slash**, in any case (`approve`, `Approve!`, `/approve`), and at every approval: the plan, the merge (on supervised runs) and production. `/merge` and `/ship` still work too.
 
 ## Start it
 
-Open the console. A healthy start shows **v1 + v2 workers** in green in the top right and **Start a scenario** in the bottom bar.
+Open the console. A healthy start shows the scenario launcher on the left, the baseline **Orbit Supply Co.** storefront and **Worker Versioning** panel on the right, and **Production Store ↗**, **Agent Kit Console ↗**, and **GitHub PRs ↗** in the top bar.
 
-Keys: **1–6** switch acts, **N** starts a scenario.
+![Agentic SDLC Operations landing console showing Scenario Launcher, Production Storefront, Worker Versioning, and top-right Agent Kit Console link](docs/images/console-launcher.png)
+
+Keys: **N** opens the scenario launcher once a run is open.
 
 ## The walkthrough
 
@@ -68,7 +71,9 @@ Keys: **1–6** switch acts, **N** starts a scenario.
 
 **Say:** "I'm the developer here: a bump landed and I've opened the PR, like on any Monday."
 
-**The audience sees** the new PR's checks show **agentic-sdlc/agent-review — Required — pending: Agent is checking whether this upgrade breaks anything**. Back in the console the run has appeared (the webhook started it) and the graph moves: **Tests** fail.
+**The audience sees** the new PR's checks show **agentic-sdlc/agent-review — Required — pending: Agent is checking whether this upgrade breaks anything**. Back in the console the run has appeared (the webhook started it) and the stage rail moves: **Run Tests** fails, **Diagnose** identifies the breaking change, and **Fix Code** starts.
+
+![Dependency Repair run workbench showing failed tests, completed diagnosis, active Fix Code stage, fault injection bar, and coder agent card](docs/images/run-dependency-repair.png)
 
 **Say:** "I didn't tell our tool anything. GitHub told Temporal a PR was opened, and a Workflow started for it. The agent's check is required, so this PR can't merge until the agent says so."
 
@@ -118,11 +123,15 @@ Keys: **1–6** switch acts, **N** starts a scenario.
 
 **Do:** let the window close. After staging, the issue says "🚦 Staging passed its checks. Try it: …/apps/<your slot>/staging/. Reply `approve` …, `/stop <reason>`, or comment with what to change …" Open staging, then reply `approve`. (Optional: comment an adjustment first, like "make the discount banner bigger". A coding agent changes it on staging, staging redeploys, and the issue asks for `approve` again. A new requirement gets a reply suggesting its own issue.)
 
+![Issue to Production run parked at the Staging approval gate with two completed parallel coder branches, agent cards, and GitHub Conversation tab](docs/images/run-gate-conversation.png)
+
 ### 6. Break the canary (D4)
 
 **Do:** while **Canary** is active (it bakes for about 90 seconds), press **Break the canary** in the bottom bar. It is disabled, with a tooltip, until a canary is taking traffic.
 
-**The audience sees** a toast, a countdown on the button and a banner right away, and the canary node in the graph outlined. Then the canary checks fail (the pipeline checks every 15 seconds). The pipeline stops canary traffic, opens and merges a revert PR, reopens the issue with the findings, and the run ends **Rolled back**. **D4** ticks.
+**The audience sees** a toast, a countdown on the button and a banner right away, and the canary stage highlighted. Then the canary checks fail (the pipeline checks every 15 seconds). The pipeline stops canary traffic, opens and merges a revert PR, reopens the issue with the findings, and the run ends **Rolled back**. **D4** ticks.
+
+![Canary Rollback saga completed after failed canary check, with Storefront tab and agent cards](docs/images/run-canary-rollback.png)
 
 **Say:** "That's a saga. Each step has its compensation, and the Workflow runs them in order. Nobody got paged."
 
@@ -140,7 +149,9 @@ To show a clean ship instead, skip this beat. The canary promotes after its chec
 
 **Do:** start an issue scenario and `approve` its plan. While it's coding, press **5** and click **Roll out v2** (confirm). Then start another issue scenario.
 
-**The audience sees** **New runs start on** change from v1 to v2, and v1 show "draining: pinned runs still finishing". The in-flight run keeps **pipeline v1** and finishes without a security stage. The new run shows **pipeline v2**, with a **Security** step. **D5** ticks when the v1 run finishes after a v2 run has started.
+**The audience sees** **Worker Versioning** switch `CURRENT` from `v1` to `v2`, with `pipeline v1` showing `DRAINING` while pinned runs finish without a security stage. New runs start on `pipeline v2`, with the **Security (v2)** stage running in parallel with Code Review. **D5** ticks when the v1 run finishes after a v2 run has started.
+
+![Worker Versioning panel showing pipeline v1 draining while pipeline v2 is current with the Security review stage](docs/images/run-versions.png)
 
 **Say:** "Both versions are deployed. Rolling out v2 is one call to Temporal. Each run is pinned to the version it started on, so running work finishes exactly as it began, new work gets the new pipeline, and nothing is patched in place."
 
@@ -148,11 +159,46 @@ To show a clean ship instead, skip this beat. The canary promotes after its chec
 
 ### 8. Proof (act 6, D6)
 
-**Do:** press **6**.
+**Do:** press **6**. Optionally click **Agent Kit Console ↗** in the top right and open one of your session's coder or reviewer agents to show its State Flow and tool calls alongside Temporal Event History.
 
-**The audience sees** the recap and the scorecard, with each tick linking to the Workflow that shows it.
+**The audience sees** the recap and the scorecard, with each tick linking to the Workflow that shows it, plus the per-agent event stream in the Agent Kit Console if you open it.
 
 **Say:** "Every model call, tool call, comment, approval and retry is in Event History. That's your audit trail, and you didn't build it."
+
+## Inspecting agents in the Agent Kit Console
+
+Click **Agent Kit Console ↗** in the top right of the main console (or open `/agent-kit/` directly: `https://agentic-sdlc.tmprl-demo.cloud/agent-kit/` hosted, `http://localhost:8000/agent-kit/` locally).
+
+The console uses your browser's session cookie, so it only shows agents started in your leased session slot (empty until you start a scenario). Registration and **Start session** are disabled in this demo — scenarios still start from the main console.
+
+### 1. Start in the Agent Bay
+
+Opening `/agent-kit/` lands on the **AGENT BAY** overview, showing the three registered agent types (**Planner**, **Coder**, **Reviewer**), their live worker status (`READY`), how many agent workflows are currently **RUNNING**, and your slot's task queue (`AGENTIC-SDLC--S01`, etc.):
+
+![Agent Kit Console Agent Bay showing Planner, Coder, and Reviewer workers ready on the session slot](docs/images/agent-kit-bay.png)
+
+> **Tip:** Clicking an agent row inside the **AGENT BAY** table opens the **New session** dialog (not the running sessions list). To jump into running or completed sessions, use **AGENTS** in the top-left breadcrumb or `⌘K`.
+
+### 2. Switch to Sessions
+
+Click **AGENTS** in the top-left breadcrumb (`TEMPORAL AGENT KIT / AGENTS · EVALS`) — or press **`⌘K`** to search sessions directly. The **SESSIONS** sidebar on the left lists every agent workflow spawned by your slot's pipeline runs, labeled `<run-id> · <role>` (`issue-7 · planner`, `issue-7 · coder-1`, `issue-7 · reviewer-quality`, `issue-7 · reviewer-security`, `pr-12 · coder`, etc.):
+
+![Agent Kit Console Sessions sidebar listing Planner, Coder, and Reviewer runs for the active slot](docs/images/agent-kit-sessions.png)
+
+Click the refresh icon in the **SESSIONS** header if a newly started agent hasn't appeared yet.
+
+### 3. Open an agent session to inspect its State Flow
+
+Click any session in the **SESSIONS** sidebar to attach to its Workflow Stream:
+
+![Agent Kit Console session view with State Flow graph, Agent Chat, Token breakdown, and Latency waterfall](docs/images/agent-kit-session.png)
+
+- **STATE FLOW** (center-left): interactive graph of the agent's model calls, tool calls (`list_files`, `read_file`, `edit_file`, `run_tests`, etc.), and structured outputs. Use the zoom/fit controls at the bottom left, or click any card to inspect its payload.
+- **AGENT CHAT** (center-right): turn summary, streamed output, and handler schema.
+- **TOKENS** (far right): token breakdown at the current replay cursor.
+- **Timeline scrubber & bottom pane:** step or scrub through every event (`18/18`), switch between the **LATENCY** waterfall (per-call durations for model and tool calls) and **LOGS** (raw event replay log).
+- **Open in Temporal:** click the external-link icon (`↗`) next to the agent badge in the top bar (e.g. `CODER ↗`) to jump straight to that agent's Event History in the Temporal UI.
+- **Back to Agent Bay:** click **TEMPORAL AGENT KIT** in the top-left breadcrumb at any time.
 
 ## Show it in code
 
@@ -397,7 +443,7 @@ npm --prefix web ci && npm --prefix web run build
 uv run python scripts/dev.py
 ```
 
-`.env.local` (gitignored) needs at least one of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, plus `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` ([The GitHub App](#the-github-app)). `scripts/dev.py` starts a Temporal dev server (persisted to `.logs/temporal.db`) with the search attribute the webhook needs, Redis, the web server on :8000, a worker per pipeline version, and `gh webhook forward` relaying the repo's events to the web server. It also listens on 127.0.0.1:8765 for the console's kill-the-process and start buttons.
+`.env.local` (gitignored) needs at least one of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, plus `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` ([The GitHub App](#the-github-app)). `scripts/dev.py` starts a Temporal dev server (persisted to `.logs/temporal.db`) with the search attribute the webhook needs, Redis, the web server on :8000 (with the Agent Kit Console at `http://localhost:8000/agent-kit/`), a worker per pipeline version, and `gh webhook forward` relaying the repo's events to the web server. It also listens on 127.0.0.1:8765 for the console's kill-the-process and start buttons.
 
 Your laptop is its own copy of the demo: task queue `local-<your GitHub login>`, acting only on items labeled `agentic-sdlc:local-<login>`. "Start a scenario" labels what it opens; to drive the laptop from GitHub by hand, add that label to your issue or PR. GitHub allows one forwarder per repo at a time.
 
