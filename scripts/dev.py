@@ -189,8 +189,9 @@ def main() -> None:
     forward_webhooks()
     server = ThreadingHTTPServer(("127.0.0.1", CONTROL_PORT), Control)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    print(f"Console:     http://localhost:{args.port}")
-    print("Temporal UI: http://localhost:8233")
+    print(f"Console:      http://localhost:{args.port}")
+    print(f"Agent Kit UI: http://localhost:{args.port}/agent-kit/")
+    print("Temporal UI:  http://localhost:8233")
     print(f"GitHub:      {repo()} events forwarded here; this copy acts on items labeled {copy_env['OWNER_LABEL']}")
     print("Logs:        .logs/   (Ctrl-C stops everything)")
     try:

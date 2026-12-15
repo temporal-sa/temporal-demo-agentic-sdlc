@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.13,<3.15"
 dependencies = [
     "temporalio==1.36.1",
-    "temporal-agent-kit[pydantic-ai]==0.12.1",
+    "temporal-agent-kit[pydantic-ai,ui]==0.17.0",
     "pydantic-ai-slim[anthropic,google,openai,temporal]==2.71.0",
     # anthropic 2.x needed Pydantic AI 2.60 or later (it has 2.71 now); moving to it is a separate,
     # tested change.

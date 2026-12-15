@@ -7,6 +7,6 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { "/api": api, "/apps": api, "/healthz": api },
+    proxy: { "/api": api, "/apps": api, "/agent-kit": api, "/healthz": api },
   },
 });

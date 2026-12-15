@@ -46,8 +46,9 @@ it passes `scripts/validate_projects.py` in the registry and is not committed th
    Versioning demo, the app registers the versions itself and the console makes one current, so the
    D5 beat needs no redeploy. The Worker Deployment is `<task queue>-pipeline`, so a crashable
    workspace has its own.
-6. **Routes.** One ingress host to `web`, behind SSO, which serves the console, `/api`, and the
-   storefront environments at `/apps/<slot queue>/<env>/`. `/webhooks/github` is a `public: true` route (a new
+6. **Routes.** One ingress host to `web`, behind SSO, which serves the console, `/api`, the Agent Kit
+   Console UI at `/agent-kit/` (scoped to the caller's leased slot), and the storefront environments
+   at `/apps/<slot queue>/<env>/`. `/webhooks/github` is a `public: true` route (a new
    registry field: it keeps the auth-header strip and skips forward-auth), because GitHub can't sign
    in. The web server rejects any delivery whose `X-Hub-Signature-256` doesn't verify, and won't start
    without `GITHUB_WEBHOOK_SECRET`.

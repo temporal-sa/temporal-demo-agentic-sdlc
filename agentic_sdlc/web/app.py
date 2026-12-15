@@ -52,7 +52,7 @@ from agentic_sdlc.models import RunState
 from agentic_sdlc.pipeline.environments import EnvState, TrafficBatch
 from agentic_sdlc.slots import Slot, SlotState
 from agentic_sdlc.temporal_client import connect
-from agentic_sdlc.web import sessions, webhooks
+from agentic_sdlc.web import agent_kit, sessions, webhooks
 
 log = logging.getLogger(__name__)
 
@@ -408,10 +408,11 @@ async def run_stream(run_id: str, request: Request, ctx: Ctx = Depends(context))
                 await outbox.put(_sse("agent", json.dumps({
                     "agent_workflow_id": agent_id, "offset": stored.offset, "timestamp": event.timestamp, **payload,
                 })))
-        except (RPCError, WorkflowUpdateFailedError) as err:
+        except (RPCError, WorkflowUpdateFailedError, ValueError) as err:
             # A closed agent's remaining events are read with a Query, which needs a Worker; while
-            # the slot is crashed there is none. An agent from a build before Agent Kit 0.12.1 has
-            # no stream to read. The run view still shows the agent's results either way.
+            # the slot is crashed there is none. An agent from before Agent Kit 0.12.1 has no
+            # stream to read, and events recorded before 0.15.0 lack model_interaction_id. The run
+            # view still shows the agent's results either way.
             log.warning("Stopped reading %s's events: %s", agent_id, err)
 
     tasks: list[asyncio.Task] = [asyncio.create_task(snapshots())]
@@ -811,6 +812,18 @@ async def _flush_traffic_forever() -> None:
                         "record_traffic", TrafficBatch(sha=sha, requests=requests, errors=errors))
                 except RPCError:
                     pass
+
+
+# -- Temporal Agent Kit Console UI ---------------------------------------------------------
+
+
+@app.get("/agent-kit", include_in_schema=False)
+async def agent_kit_redirect(request: Request):
+    query = f"?{request.url.query}" if request.url.query else ""
+    return RedirectResponse(f"/agent-kit/{query}", status_code=307)
+
+
+app.mount("/agent-kit", agent_kit.build_agent_kit_asgi(lambda: state.temporal), name="agent-kit")
 
 
 # -- The console UI ------------------------------------------------------------------------

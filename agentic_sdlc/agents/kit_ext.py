@@ -1,4 +1,4 @@
-"""Small gap-fillers for Temporal Agent Kit 0.12.1 and Pydantic AI 2.71.
+"""Small gap-fillers for Temporal Agent Kit 0.17.0 and Pydantic AI 2.71.
 
 Every workaround for a library gap lives here, each with the reason, so an upgrade has one
 file to re-check. The patterns come from temporal-demo-advanced-ai-agent's harness_ext.py.
