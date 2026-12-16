@@ -125,6 +125,11 @@ export function temporalLink(ui: string, workflowId: string, runId?: string | nu
   return `${ui}/workflows?query=${encodeURIComponent(`WorkflowId="${workflowId}"`)}`;
 }
 
+/** A direct deep-link to an agent session in the mounted Temporal Agent Kit Console. */
+export function agentKitLink(workflowId: string): string {
+  return `/agent-kit/?s=${encodeURIComponent(workflowId)}`;
+}
+
 /** Retry reasons in the words the audience needs. */
 export function explainFailure(message: string): string {
   if (/heartbeat timeout/i.test(message)) return "the worker running it stopped responding";
