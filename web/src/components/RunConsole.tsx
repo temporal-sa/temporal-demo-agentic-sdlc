@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
+  agentKitLink,
   ago,
   api,
   explainFailure,
@@ -21,7 +22,7 @@ import type { AgentFeed } from "../live";
 import { useNow } from "../live";
 import { StepList } from "../kit/StepList";
 import { CodePanel } from "./CodePanel";
-import { PipelineRail, hiddenUntilUsed } from "./PipelineRail";
+import { PipelineFlow, hiddenUntilUsed } from "./PipelineFlow";
 import { Markdown } from "./Markdown";
 import { GitHubPanel, StorefrontPanel } from "./Panels";
 import { VersionsPanel } from "./VersionsPanel";
@@ -248,8 +249,8 @@ export function RunConsole({
           </div>
         )}
 
-        {/* Full-Width Interactive Pipeline Stage Rail */}
-        <PipelineRail
+        {/* Full-Width Interactive Pipeline Flow Diagram */}
+        <PipelineFlow
           run={run}
           selected={focus}
           onSelect={(k) => setSelected(k === selected ? null : k)}
@@ -257,6 +258,8 @@ export function RunConsole({
           faulty={view.canary_fault ? new Set(["canary"]) : undefined}
           closed={view.closed}
           now={now}
+          temporalUi={config.temporal_ui}
+          agentRunIds={view.agent_run_ids}
         />
       </section>
 
@@ -605,6 +608,7 @@ function AgentsPanel({
               closed={view.closed}
               onError={onError}
               outage={view.outages[a.model.split(":")[0] as keyof typeof view.outages] !== undefined}
+              kitUrl={agentKitLink(a.workflow_id)}
               temporalUrl={temporalLink(config.temporal_ui, a.workflow_id, view.agent_run_ids[a.workflow_id])}
               queued={
                 a.lane
@@ -630,6 +634,7 @@ function AgentCard({
   onError,
   queued,
   outage,
+  kitUrl,
   temporalUrl,
 }: {
   agentId: string;
@@ -642,6 +647,7 @@ function AgentCard({
   onError: (m: string) => void;
   queued: Feedback[];
   outage: boolean;
+  kitUrl: string;
   temporalUrl: string;
 }) {
   const [provider, ...modelParts] = model.split(":");
@@ -792,6 +798,9 @@ function AgentCard({
               Inject 429
             </button>
           )}
+          <a className="btn-link kit-link" href={kitUrl} target="_blank" rel="noreferrer">
+            Kit Console ↗
+          </a>
           <a className="btn-link" href={temporalUrl} target="_blank" rel="noreferrer">
             Temporal ↗
           </a>
